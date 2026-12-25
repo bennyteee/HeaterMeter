@@ -1,0 +1,15 @@
+#!/bin/sh /etc/rc.common
+START=90
+start() {
+  # Only accept an explicit provision file, not arbitrary shell commands in config.txt.
+  # The USB stick is processed last and is reusable.
+  [ ! -f /boot/heatermeter-wifi.txt ] || /usr/bin/wifi-client --file /boot/heatermeter-wifi.txt --consume
+  if [ -b /dev/sda1 ]; then
+    mkdir -p /mnt/hm-wifi
+    if mount -t vfat -o ro,nosuid,nodev,noexec /dev/sda1 /mnt/hm-wifi; then
+      [ ! -f /mnt/hm-wifi/config.txt ] || /usr/bin/wifi-client --file /mnt/hm-wifi/config.txt
+      umount /mnt/hm-wifi
+    fi
+  fi
+  return 0
+}
