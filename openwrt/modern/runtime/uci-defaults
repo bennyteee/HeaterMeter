@@ -1,0 +1,48 @@
+#!/bin/sh
+set -e
+# Fresh cards only. Never repartition SD cards or automatically program the AVR.
+# Keep stock firewall; disable DHCP serving on the wired LAN to avoid competing
+# with the home router. Direct wired management retains 192.168.200.1.
+uci -q get linkmeter.daemon >/dev/null || {
+  touch /etc/config/linkmeter
+  uci set linkmeter.daemon=section
+  uci set linkmeter.daemon.platform=BCM2708
+  uci set linkmeter.daemon.daemonize=0
+  uci set linkmeter.daemon.serial_device=/dev/ttyAMA0
+  uci set linkmeter.daemon.serial_baud=38400
+  uci set linkmeter.daemon.rrd_file=/tmp/hm.rrd
+  uci set linkmeter.daemon.stashpath=/root/heatermeter-archive
+  uci set linkmeter.daemon.autoback_active=5
+  uci set linkmeter.daemon.autoback_inactive=60
+  uci set linkmeter.ramp=section
+  uci set linkmeter.ramp.enabled=0
+  uci set linkmeter.alarms=section
+  uci set linkmeter.alarms_email=section
+  uci set linkmeter.alarms_sms=section
+  uci set linkmeter.alarms_push=section
+  uci set linkmeter.api=section
+  uci set linkmeter.api.disabled=0
+  uci set linkmeter.api.allowcors=0
+  uci set linkmeter.api.key="$(head -c 16 /dev/urandom | hexdump -v -e '1/1 "%02x"')"
+  uci set linkmeter.live=section
+  uci set linkmeter.live.optout=1
+  uci commit linkmeter
+}
+mkdir -p /root/heatermeter-archive
+uci set 'system.@system[0].hostname=heatermeter'
+uci commit system
+uci set network.lan.proto=static
+uci set network.lan.ipaddr=192.168.200.1
+uci set network.lan.netmask=255.255.255.0
+uci set dhcp.lan.ignore=1
+uci set dhcp.lan.ra=disabled
+uci set dhcp.lan.dhcpv6=disabled
+uci commit network
+uci commit dhcp
+# Keep the normal LuCI CGI endpoint; also accept legacy /luci/... API URLs.
+uci -q del_list uhttpd.main.alias='/luci=/cgi-bin/luci' || true
+uci add_list uhttpd.main.alias='/luci=/cgi-bin/luci'
+uci commit uhttpd
+/etc/init.d/linkmeterd enable
+/etc/init.d/config_wifi enable
+exit 0
