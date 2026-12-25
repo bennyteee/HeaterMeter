@@ -22,7 +22,7 @@ bash openwrt/modern/build.sh bcm2709 "$HOME/hm-dev/pi3" build
 ```
 Set JOBS to limit parallelism. The build script checks the pinned source revision, validates required Kconfig symbols and writes a source lock, effective configuration, log, manifest, factory image and checksum to the build directory's output subdirectory. For Pi Zero W use bcm2708. No sysupgrade image is delivered for migration.
 
-GitHub Actions (if enabled on this fork): run **Experimental OpenWrt port** manually, select target and configure or build. Source checks run on pushes and pull requests. The full job is experimental and may require a larger Linux runner if disk/time is insufficient. Never deploy a failed or unchecked artifact.
+GitHub Actions: pushes to the modernization branch run source checks and a bcm2709 full build automatically. Once the workflow exists on the default branch, **Experimental OpenWrt port** can also be started manually to select target and configure or build. The full job is experimental and may require a larger Linux runner if disk/time is insufficient. Never deploy a failed or unchecked artifact.
 
 ## Fresh-card provisioning (not yet hardware verified)
 1. Shut down the smoker/HeaterMeter and clone the original SD card. Use a separate SD card for development.

@@ -46,7 +46,7 @@ install -m 0755 "$modern/runtime/wifi-client" "$feed/linkmeter/targets/bcm2708/u
 install -m 0755 "$modern/runtime/linkmeterd" "$feed/linkmeter/root/etc/init.d/linkmeterd"
 install -m 0755 "$modern/runtime/uci-defaults" "$feed/linkmeter/config/linkmeter.uci-defaults"
 # New toolchains require PIC and libraries after objects in the Lua module.
-printf '%s\n' 'CFLAGS += -fPIC -Os -I./lmfit -Wall' 'OBJ = lualmfit.o lmfit/lmmin.o' 'lmfit: $(OBJ)' '	$(CC) $(LDFLAGS) -shared -o lmfit.so $(OBJ) -lm -llua' > "$feed/liblmfit-lua/src/Makefile"
+printf '%s\n' 'override CFLAGS += -fPIC -Os -I./lmfit -Wall' 'OBJ = lualmfit.o lmfit/lmmin.o' 'lmfit: $(OBJ)' '	$(CC) $(LDFLAGS) -shared -o lmfit.so $(OBJ) -lm -llua' > "$feed/liblmfit-lua/src/Makefile"
 cd "$src"
 # The release contains exact feed revisions rather than floating branches.
 cp feeds.conf.default feeds.conf

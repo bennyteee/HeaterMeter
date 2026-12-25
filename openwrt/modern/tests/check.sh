@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-bash -n build.sh tests/*.sh
+for script in build.sh tests/*.sh; do bash -n "$script"; done
 for script in runtime/*; do sh -n "$script"; done
 bash tests/test-provision.sh
 tmp="$(mktemp -d)"

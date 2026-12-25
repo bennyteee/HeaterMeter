@@ -27,27 +27,35 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y lua5.1
       - run: bash openwrt/modern/tests/check.sh
   firmware:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/modern-openwrt-25.12')
     needs: source-check
     runs-on: ubuntu-24.04
     timeout-minutes: 360
+    concurrency:
+      group: modern-openwrt-firmware-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
+      - name: Free space on disposable GitHub-hosted runner
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/share/dotnet
+          df -h /
       - name: Install OpenWrt build prerequisites
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential clang flex bison g++ gawk gcc-multilib gettext git libncurses-dev libssl-dev python3 python3-setuptools rsync swig unzip zlib1g-dev file wget libelf-dev ccache
       - name: Build selected Raspberry Pi target
         env:
-          TARGET: ${{ inputs.target }}
-          MODE: ${{ inputs.mode }}
+          TARGET: ${{ inputs.target || 'bcm2709' }}
+          MODE: ${{ inputs.mode || 'build' }}
           JOBS: '2'
         run: bash openwrt/modern/build.sh "$TARGET" "$RUNNER_TEMP/hm-build" "$MODE"
       - name: Save experimental artifacts and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: experimental-openwrt-${{ inputs.target }}-${{ inputs.mode }}
+          name: experimental-openwrt-${{ inputs.target || 'bcm2709' }}-${{ inputs.mode || 'build' }}
           path: ${{ runner.temp }}/hm-build/output/
           if-no-files-found: warn
           retention-days: 14
