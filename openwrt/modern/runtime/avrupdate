@@ -1,0 +1,4 @@
+#!/bin/sh
+# No implicit or explicit programming until the Linux 6.12 GPIO/SPI port is tested.
+echo "AVR flashing disabled on experimental modern OpenWrt. Use your original SD card for AVR updates." >&2
+exit 1

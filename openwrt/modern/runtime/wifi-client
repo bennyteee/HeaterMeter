@@ -1,0 +1,125 @@
+#!/bin/sh
+# No sourcing or eval of credential files. Values may be unquoted or enclosed
+# in matching single/double quotes; internal characters are kept literally.
+set -eu
+export LC_ALL=C
+MODE=sta
+[ "${0##*/}" != wifi-ap ] || MODE=ap
+SSID= PASS= ENC=psk2 BAND= CHANNEL=
+FILE= CONSUME=0 CHECK=0
+read_config() {
+  [ -r "$1" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="$(printf '%s' "$line" | tr -d '\r')"
+    case "$line" in wifi_*=*) ;; *) continue ;; esac
+    key=${line%%=*}
+    val=${line#*=}
+    case "$val" in
+      \"*\") val=${val#\"}; val=${val%\"} ;;
+      \'*\') val=${val#\'}; val=${val%\'} ;;
+    esac
+    case "$key" in
+      wifi_ssid) SSID=$val ;;
+      wifi_password) PASS=$val ;;
+      wifi_mode) MODE=$val ;;
+      wifi_encryption) ENC=$val ;;
+      wifi_band) BAND=$val ;;
+      wifi_channel) CHANNEL=$val ;;
+    esac
+  done < "$1"
+}
+case "${1:-}" in
+  --file|--check-file)
+    [ "$#" -ge 2 ] || exit 2
+    [ "$1" != --check-file ] || CHECK=1
+    FILE=$2
+    shift 2
+    if [ "${1:-}" = --consume ]; then CONSUME=1; shift; fi
+    [ "$#" -eq 0 ] || exit 2
+    read_config "$FILE"
+    ;;
+  *)
+    while getopts 's:p:e:m:b:c:' opt; do
+      case "$opt" in
+        s) SSID=$OPTARG ;; p) PASS=$OPTARG ;; e) ENC=$OPTARG ;;
+        m) MODE=$OPTARG ;; b) BAND=$OPTARG ;; c) CHANNEL=$OPTARG ;;
+        *) exit 2 ;;
+      esac
+    done
+    shift "$((OPTIND-1))"
+    [ "$#" -eq 0 ] || exit 2
+    ;;
+esac
+fail() { echo "$*" >&2; exit 2; }
+[ "${#SSID}" -ge 1 ] && [ "${#SSID}" -le 32 ] || fail "SSID must be 1-32 bytes"
+case "$MODE" in ap|sta) ;; *) fail "Invalid Wi-Fi mode";; esac
+case "$ENC" in
+  psk2|sae|sae-mixed)
+    if [ "${#PASS}" -eq 64 ] && [ "$ENC" = psk2 ]; then
+      case "$PASS" in *[!0-9a-fA-F]*) fail "Invalid hex PSK";; esac
+    else
+      [ "${#PASS}" -ge 8 ] && [ "${#PASS}" -le 63 ] || fail "Passphrase must be 8-63 bytes"
+    fi ;;
+  none) [ "$MODE" = sta ] || fail "Recovery AP must have a password" ;;
+  *) fail "Unsupported encryption (use WPA2 or WPA3)" ;;
+esac
+case "$BAND" in ""|2|5) ;; *) fail "Invalid Wi-Fi band";; esac
+case "$CHANNEL" in ""|*[!0-9]*) [ -z "$CHANNEL" ] || fail "Invalid channel";; esac
+if [ -n "$CHANNEL" ]; then
+  [ "${#CHANNEL}" -le 3 ] && [ "$CHANNEL" -ge 1 ] && [ "$CHANNEL" -le 165 ] || fail "Invalid channel"
+fi
+[ "$CHECK" = 0 ] || exit 0
+# Use current netifd device/band syntax, preserve all other radio settings.
+radio="$(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p' | head -n 1)"
+[ -n "$radio" ] || fail "No Wi-Fi radio detected"
+zone="$(uci -q show firewall | sed -n "s/^firewall\.\(.*\)\.name='lan'$/\1/p" | head -n 1)"
+[ -n "$zone" ] || fail "No LAN firewall zone"
+uci set "wireless.$radio.disabled=0"
+case "$BAND" in 2) uci set "wireless.$radio.band=2g";; 5) uci set "wireless.$radio.band=5g";; esac
+if [ "$MODE" = ap ]; then
+  if [ -z "$CHANNEL" ]; then
+    case "$BAND" in 5) CHANNEL=36;; *) CHANNEL=6; [ -n "$BAND" ] || uci set "wireless.$radio.band=2g";; esac
+  fi
+  uci set "wireless.$radio.channel=$CHANNEL"
+else
+  uci set "wireless.$radio.channel=auto"
+fi
+# Disable stock default AP, not unrelated user-defined interfaces.
+if uci -q get "wireless.default_$radio" >/dev/null; then
+  uci set "wireless.default_$radio.disabled=1"
+fi
+uci set wireless.hm=wifi-iface
+uci set "wireless.hm.device=$radio"
+uci set wireless.hm.network=hm_wifi
+uci set "wireless.hm.mode=$MODE"
+uci set "wireless.hm.ssid=$SSID"
+uci set "wireless.hm.encryption=$ENC"
+if [ "$ENC" = none ]; then uci -q delete wireless.hm.key || true
+else uci set "wireless.hm.key=$PASS"; fi
+uci set network.hm_wifi=interface
+uci set dhcp.hm_wifi=dhcp
+uci set dhcp.hm_wifi.interface=hm_wifi
+uci set dhcp.hm_wifi.ra=disabled
+uci set dhcp.hm_wifi.dhcpv6=disabled
+if [ "$MODE" = ap ]; then
+  uci set network.hm_wifi.proto=static
+  uci set network.hm_wifi.ipaddr=192.168.201.1
+  uci set network.hm_wifi.netmask=255.255.255.0
+  uci set dhcp.hm_wifi.ignore=0
+  uci set dhcp.hm_wifi.start=100
+  uci set dhcp.hm_wifi.limit=50
+  uci set dhcp.hm_wifi.leasetime=1h
+else
+  uci set network.hm_wifi.proto=dhcp
+  uci -q delete network.hm_wifi.ipaddr || true
+  uci -q delete network.hm_wifi.netmask || true
+  uci set dhcp.hm_wifi.ignore=1
+fi
+uci -q del_list "firewall.$zone.network=hm_wifi" || true
+uci add_list "firewall.$zone.network=hm_wifi"
+for cfg in wireless network dhcp firewall; do uci commit "$cfg"; done
+ubus call network reload
+/etc/init.d/dnsmasq reload
+/etc/init.d/firewall reload
+# Consume only after settings were applied; on-disk Wi-Fi association still needs verification.
+[ "$CONSUME" = 0 ] || rm -f -- "$FILE"
